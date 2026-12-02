@@ -3,10 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-</head>
-<body>
 <title>Détecteur de langue KCT</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Recherche sur la détection de langue des messages de chat pour Kick Chat Translator : démo en direct dans le navigateur, mesures et journal.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
@@ -55,7 +53,7 @@ section{border-top:1px solid var(--line);padding-block:26px 8px;margin-top:22px}
 .verdict{margin-top:12px;padding:8px 12px;font-weight:600;border:1px solid var(--line)}
 .verdict.ok{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .verdict.no{border-color:var(--bad);color:var(--bad)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0;border:1px solid var(--line);background:var(--panel)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0;border:1px solid var(--line);background:var(--panel)}
 .kpi{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 -1px -1px 0}
 .kpi .l{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink2)}
 .kpi .big{font:500 28px/1.2 var(--mono);color:var(--accent)}
@@ -81,33 +79,41 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1/0.75;touch-action:pan
 .key{display:flex;gap:14px;flex-wrap:wrap;font:12px var(--mono);color:var(--ink2);margin:6px 0}
 .key i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
 #loading{padding:40px 0;color:var(--ink2);font-family:var(--mono)}
+a{color:var(--accent);text-underline-offset:2px}
+.links{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:0;list-style:none;font:13px var(--mono)}
 </style>
+</head>
+<body>
 <div class="wrap">
 <header>
   <h1>Détecteur de langue KCT</h1>
-  <p class="sub">Classifieur de n-grammes hachés, 42 langues, entraîné hors ligne, embarqué en int8 dans l'extension Kick Chat Translator.</p>
+  <p class="sub">Classifieur de n-grammes hachés, 42 langues, entraîné hors ligne, en int8, destiné à <a href="https://github.com/kilworks/kick-chat-translator">Kick Chat Translator</a>. Pas encore livré : recherche en cours sur la branche <a href="https://github.com/kilworks/kick-chat-translator/tree/feat/lid-inference" class="mono" style="white-space:nowrap">feat/lid-inference</a>, état du 22/11/2026.</p>
+  <ul class="links">
+    <li><a href="https://github.com/kilworks/kct-detection-langue">Dépôt</a></li>
+    <li><a href="https://github.com/kilworks/kct-detection-langue/blob/main/journal.md">Journal complet</a></li>
+  </ul>
 </header>
 <div id="loading" role="status">Chargement du modèle et des mesures…</div>
 <main id="main" hidden>
 
 <section id="demo" style="border-top:0;margin-top:0;padding-top:0">
   <h2>Démo en direct</h2>
-  <p class="lede">L'inférence tourne ici, dans ta page : même code que l'extension (normalisation, hachage FNV-1a, softmax calibré).</p>
+  <p class="lede">L'inférence tourne ici, dans ta page : même code que la branche de l'extension (normalisation, hachage FNV-1a, softmax calibré).</p>
   <div class="demo">
     <label for="txt" class="mono" style="font-size:12px;color:var(--ink2)">Texte à identifier</label>
     <input id="txt" type="text" value="je sais pas ce qu'il fait mdr" autocomplete="off" spellcheck="false">
     <div class="chips" id="chips"></div>
-    <div class="bars" id="bars" aria-live="polite"></div>
+    <div class="bars" id="bars"><div class="cap" role="status">Chargement du modèle (1,5 Mo)…</div></div>
     <div class="meta">
       <div><b>Texte normalisé</b><span class="v" id="norm"></span></div>
       <div><b>Caractéristiques</b><span class="v" id="nfeat"></span></div>
     </div>
-    <div class="verdict" id="verdict"></div>
+    <div class="verdict" id="verdict" aria-live="polite"></div>
   </div>
 </section>
 
 <section id="kpis"><h2>Chiffres clés</h2>
-  <p class="lede">Banc Tatoeba : phrases propres, 5040 au total. Chat : coût d'erreur moyen par ligne sur le jeu de développement (711 lignes, seuls les agrégats sont montrés), plus bas = mieux.</p>
+  <p class="lede">Banc Tatoeba : phrases propres, 5040 au total. Chat : coût d'erreur moyen par ligne sur le jeu de développement (711 lignes, seuls les agrégats sont montrés), plus bas = mieux. Ces lignes ont aussi servi à choisir seuils et modèle : chiffres optimistes, seul le jeu heldout (993 lignes, pas encore lu) tranchera.</p>
   <div class="kpis" id="kpigrid"></div>
 </section>
 
@@ -213,13 +219,16 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const PATHS=[['none','Sans détecteur (Brave)','--p-none'],['chrome','Chrome','--p-chrome'],['firefox','Firefox','--p-firefox']];
 let D,M;
 
-Promise.all([fetch('data.json').then(r=>r.json()),fetch('model.b64').then(r=>r.text())]).then(([d,b])=>{
-  D=d;M=decodeModel(b.trim());
+// les graphiques n'attendent pas le modèle (1,5 Mo compressé contre 170 Ko de mesures)
+const model=fetch('model.b64').then(r=>{if(!r.ok)throw new Error('model.b64 : HTTP '+r.status);return r.text();});
+fetch('data.json').then(r=>r.json()).then(d=>{
+  D=d;
   $('loading').remove();$('main').hidden=false;
-  demo();kpis();arch();curve();perlang();conf();calib();map();log();
+  kpis();arch();curve();perlang();conf();calib();map();log();
   addEventListener('resize',()=>{clearTimeout(window.__rt);window.__rt=setTimeout(()=>{drawMap()},120)});
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{curve();perlang();calib();arch();drawMap()});
-}).catch(e=>{$('loading').textContent='Échec du chargement : '+e.message;});
+  return model.then(b=>{M=decodeModel(b.trim());demo();},e=>{$('bars').innerHTML='';const v=$('verdict');v.className='verdict no';v.textContent='Modèle non chargé : '+e.message;});
+}).catch(e=>{const l=$('loading');if(l)l.textContent='Échec du chargement : '+e.message;else console.error(e);});
 
 // ---------- démo ----------
 function demo(){
@@ -227,7 +236,7 @@ function demo(){
   const chips=$('chips');
   ex.forEach(([l,t])=>{const b=document.createElement('button');b.className='chip';b.type='button';b.textContent=l;b.onclick=()=>{$('txt').value=t;run();};chips.appendChild(b);});
   $('txt').addEventListener('input',run);
-  if(!M){$('verdict').className='verdict no';$('verdict').textContent='Modèle illisible (somme de contrôle ou format invalide).';return;}
+  if(!M){$('bars').innerHTML='';$('verdict').className='verdict no';$('verdict').textContent='Modèle illisible (somme de contrôle ou format invalide).';return;}
   run();
 }
 function run(){
@@ -254,7 +263,7 @@ function kpis(){
 }
 
 // ---------- svg helper ----------
-function svg(w,h,inner){return `<svg xmlns="${NS}" viewBox="0 0 ${w} ${h}" width="100%" role="img" style="max-width:${w}px">${inner}</svg>`;}
+function svg(w,h,inner,label){return `<svg xmlns="${NS}" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${esc(label)}" style="max-width:${w}px">${inner}</svg>`;}
 const T=(x,y,s,o='')=>`<text x="${x}" y="${y}" font-size="11" ${o}>${esc(s)}</text>`;
 
 // ---------- architecture ----------
@@ -286,7 +295,7 @@ function arch(){
   });
   const ty=H-12;
   s+=T(pad,ty,`${m.labels.length} classes, ${m.buckets.toLocaleString('fr-FR')} cases, ${K} Ko de poids : un seuil à 0,8 décide si l'extension parle ou se tait`);
-  $('archsvg').innerHTML=svg(W,H,s);
+  $('archsvg').innerHTML=svg(W,H,s,'Chaîne d\'inférence en 8 étapes : '+steps.map(st=>st[0]).join(', '));
 }
 function wrap(t,n){const o=[];let l='';for(const w of t.split(' ')){if((l+' '+w).trim().length>n){o.push(l);l=w;}else l=(l+' '+w).trim();}if(l)o.push(l);return o.slice(0,3);}
 
@@ -296,9 +305,10 @@ function curve(){
   const W=760,H=360,L=52,R=16,Tp=14,B=44,pw=W-L-R,ph=H-Tp-B;
   let all=[];PATHS.forEach(([k])=>{c.forEach(r=>all.push(r[k]));all.push(D.dev.master_cost[k]);});
   let lo=Math.min(...all),hi=Math.max(...all);const pad=(hi-lo)*.08;lo=Math.max(0,lo-pad);hi+=pad;
+  const st=[.01,.02,.05,.1,.2].find(x=>(hi-lo)/x<=6)||.5;lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;const nt=Math.round((hi-lo)/st);
   const X=i=>L+(dets.length>1?i/(dets.length-1)*pw:pw/2),Y=v=>Tp+(1-(v-lo)/(hi-lo))*ph;
   let s='';
-  for(let i=0;i<=5;i++){const v=lo+(hi-lo)*i/5,y=Y(v);s+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${css('--grid')}"/>`+T(L-6,y+4,fx(v,2),'text-anchor="end"');}
+  for(let i=0;i<=nt;i++){const v=lo+st*i,y=Y(v);s+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${css('--grid')}"/>`+T(L-6,y+4,fx(v,2),'text-anchor="end"');}
   dets.forEach((d,i)=>{s+=T(X(i),H-B+16,fx(d,2),'text-anchor="middle"');});
   s+=T(L+pw/2,H-8,'seuil du détecteur (det)','text-anchor="middle"')+`<text transform="translate(12 ${Tp+ph/2}) rotate(-90)" font-size="11" text-anchor="middle">coût moyen par ligne</text>`;
   PATHS.forEach(([k,lab,v])=>{
@@ -310,7 +320,7 @@ function curve(){
       pts.forEach(p=>{s+=`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${col}"><title>${lab}, sl ${sl==='off'?'désactivé':'0,95'} : ${fx(p[2],3)}</title></circle>`;});
     }
   });
-  $('curvesvg').innerHTML=svg(W,H,s);
+  $('curvesvg').innerHTML=svg(W,H,s,'Coût moyen par ligne selon le seuil du détecteur, pour Brave, Chrome et Firefox, avec et sans seuil de silence, comparé à master');
   $('curvekey').innerHTML=PATHS.map(([k,l,v])=>`<span><i style="border-color:var(${v})"></i>${l}</span>`).join('')+'<span>plein : sl 0,95</span><span>tireté : sl désactivé</span><span>pointillé fin : master</span>';
 }
 
@@ -329,7 +339,7 @@ function perlang(){
     s+=`<circle cx="${X(r.b)}" cy="${y}" r="4.5" fill="${css('--model')}"><title>${r.k} modèle : ${pc(r.b)} sur ${r.n}</title></circle>`;
     s+=T(W-R+8,y+4,pc(r.b,1));
   });
-  $('langsvg').innerHTML=svg(W,H,s);
+  $('langsvg').innerHTML=svg(W,H,s,'Précision par langue sur Tatoeba, master contre modèle, '+rows.length+' langues ; valeurs au survol de chaque point');
 }
 
 // ---------- confusions ----------
@@ -352,7 +362,7 @@ function calib(){
   });
   s+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="${css('--ink')}" stroke-dasharray="5 4" stroke-width="1.5"/>`;
   s+=T(L+pw/2,H-4,'confiance annoncée (tranches de 0,1)','text-anchor="middle"')+`<text transform="translate(12 ${Tp+ph/2}) rotate(-90)" font-size="11" text-anchor="middle">précision observée</text>`;
-  $('calsvg').innerHTML=svg(W,H,s);
+  $('calsvg').innerHTML=svg(W,H,s,'Calibration : précision observée par tranche de confiance annoncée, diagonale de référence');
 }
 
 // ---------- carte ----------
