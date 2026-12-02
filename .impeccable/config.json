@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-12-02T09:50:58.635Z",
+        "reason": "Claude, 02/12: sections use padding-block:26px 8px, rendered gap border-top to h2 measured at 27px on all 8 bordered sections; detector misses padding-block"
+      }
+    ]
+  }
+}
